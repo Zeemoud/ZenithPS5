@@ -10,6 +10,7 @@ history: to change a decision, add a new ADR that supersedes the old one.
 | [0002](0002-identity-mapped-guest-memory.md) | Guest addresses are host addresses |
 | [0003](0003-imports-bound-through-stubs.md) | Imports are bound by name through stubs, and missing functions are named |
 | [0004](0004-programs-and-libraries-loaded-together.md) | A program and its libraries are mapped first, then relocated against one global scope |
+| [0005](0005-constructors-and-destructors.md) | Constructors run before the program and destructors after, dependencies first |
 
 ## Template
 

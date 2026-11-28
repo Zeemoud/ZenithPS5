@@ -57,10 +57,55 @@ Result<u64> runElf(std::span<const u8> data, std::string_view name, const RunOpt
     context.output = options.output;
     const ScopedRunContext scope(context);
 
-    ZENITH_LOG_INFO(Core, "running '{}' from {:#x}", name, program.value().entry());
-    const auto result = cpu::callGuest(program.value().entry(), stack.value());
-    if (!context.failure.empty()) {
-        return makeError("{}: {}", name, context.failure);
+    const auto initializers = initializationFunctions(program.value());
+    const auto finalizers = finalizationFunctions(program.value());
+    if (!initializers.ok() || !finalizers.ok()) {
+        return makeError("{}: {}", name, initializers.ok() ? finalizers.error() : initializers.error());
+    }
+
+    // One step of the run. An error that stops the whole run is reported as a message, else the value returned.
+    auto step = [&](GuestAddr function, const cpu::GuestArgs& arguments) -> Result<u64> {
+        const auto outcome = cpu::callGuest(function, stack.value(), arguments);
+        if (!context.failure.empty()) {
+            return makeError("{}: {}", name, context.failure);
+        }
+        if (!outcome.ok()) {
+            return makeError("{}: {}", name, outcome.error());
+        }
+        return outcome.value();
+    };
+
+    // Constructors first (the libraries' before the program's), then the program. They receive argc, argv, envp.
+    u64 result = 0;
+    bool exited = false;
+    for (const GuestAddr function : initializers.value()) {
+        ZENITH_LOG_DEBUG(Core, "running the initializer at {:#x}", function);
+        const auto outcome = step(function, {0, 0, 0});
+        if (!outcome.ok()) {
+            return makeError("{}", outcome.error());
+        }
+        if (context.exitRequested) {
+            result = context.exitCode; // the program asked to exit from a constructor: skip the rest
+            exited = true;
+            break;
+        }
+    }
+    if (!exited) {
+        ZENITH_LOG_INFO(Core, "running '{}' from {:#x}", name, program.value().entry());
+        const auto outcome = step(program.value().entry(), {});
+        if (!outcome.ok()) {
+            return makeError("{}", outcome.error());
+        }
+        result = outcome.value();
+    }
+
+    // Destructors run in both cases, in the reverse order. An exit requested from one of them changes nothing.
+    for (const GuestAddr function : finalizers.value()) {
+        ZENITH_LOG_DEBUG(Core, "running the finalizer at {:#x}", function);
+        const auto outcome = step(function, {0, 0, 0});
+        if (!outcome.ok()) {
+            return makeError("{}", outcome.error());
+        }
     }
     return result;
 }

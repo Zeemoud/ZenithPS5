@@ -52,6 +52,7 @@ function(zenith_add_guest_library name)
   add_custom_target(homebrew_${name} ALL DEPENDS "${library}")
 endfunction()
 
+# The programs run with --log-level=warn, so the test output is only what the program and the CLI print.
 # zenith_add_homebrew(<name> <expected output regex> [PIE] [IMPORTS] [EXPECT_CRASH] [LIBRARIES <lib>...])
 # LIBRARIES lists guest libraries (see above) the program is linked against; ZenithPS5 finds them next to it.
 function(zenith_add_homebrew name expected_output)
@@ -89,15 +90,16 @@ function(zenith_add_homebrew name expected_output)
 
   if(ARG_EXPECT_CRASH)
     # The program is expected to die from a signal: run it through sh so the test only checks the report.
-    add_test(NAME homebrew.${name} COMMAND sh -c "\"$<TARGET_FILE:zenith>\" \"${elf}\"; exit 0")
+    add_test(NAME homebrew.${name} COMMAND sh -c "\"$<TARGET_FILE:zenith>\" --log-level=warn \"${elf}\"; exit 0")
   else()
-    add_test(NAME homebrew.${name} COMMAND zenith "${elf}")
+    add_test(NAME homebrew.${name} COMMAND zenith --log-level=warn "${elf}")
   endif()
   set_tests_properties(homebrew.${name} PROPERTIES PASS_REGULAR_EXPRESSION "${expected_output}")
 endfunction()
 
 zenith_add_guest_library(libzenithmath)
 zenith_add_guest_library(libzenithgreet IMPORTS)
+zenith_add_guest_library(libzenithctor IMPORTS)
 
 zenith_add_homebrew(return42 "guest returned 42")
 zenith_add_homebrew(data_bss "guest returned 42")
@@ -108,4 +110,7 @@ zenith_add_homebrew(hello_import_got "Hello through a GOT import!" IMPORTS)
 zenith_add_homebrew(import_missing "unimplemented function 'zenith_unimplemented_demo'" IMPORTS)
 zenith_add_homebrew(call_library "guest returned 42" IMPORTS LIBRARIES libzenithmath)
 zenith_add_homebrew(hello_library "Hello from a library!" IMPORTS LIBRARIES libzenithgreet)
+zenith_add_homebrew(init_order
+  "library constructor\nprogram constructor\nmain\nprogram destructor\nlibrary destructor"
+  IMPORTS LIBRARIES libzenithctor)
 zenith_add_homebrew(crash_null "null pointer dereference" EXPECT_CRASH)

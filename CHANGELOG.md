@@ -20,6 +20,9 @@ the project will use [Semantic Versioning](https://semver.org/) once it makes re
   (`-L`, then the program's directory). They are loaded recursively and once each, every module is relocated
   against one global scope (first exporter wins, then host libraries, then unimplemented stubs), and the exported
   symbols are read from `DT_GNU_HASH` or `DT_HASH`. A failure unmaps everything.
+- **Constructors and destructors**: `DT_PREINIT_ARRAY`, `DT_INIT`, `DT_INIT_ARRAY` and their `FINI` counterparts
+  run around the program, libraries first and in reverse order at the end, also after `exit`. An unimplemented
+  function called from one of them stops the run and is named.
 - **Running guest code**: a guest stack with a guard area, calling guest code natively (System V ABI), host
   functions callable from the guest, `exitGuest`, and a crash handler that prints a readable report (reason,
   fault address, registers, guest call).

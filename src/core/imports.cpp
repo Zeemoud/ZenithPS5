@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "core/imports.hpp"
 
+#include "common/attributes.hpp"
 #include "common/log.hpp"
 #include "core/bridge.hpp"
 #include "cpu/guest_call.hpp"
@@ -10,7 +11,7 @@ namespace {
 
 // Called, through an id stub, when a program calls a function the host does not implement.
 // `id` replaced the guest's first argument. Ends the program: runElf() reports the failure.
-u64 hostUnimplemented(u64 id, u64, u64, u64, u64, u64) noexcept {
+ZENITH_NO_SANITIZE_ADDRESS u64 hostUnimplemented(u64 id, u64, u64, u64, u64, u64) noexcept {
     RunContext* context = currentRunContext();
     if (context != nullptr && context->imports != nullptr && id < context->imports->unimplementedNames().size()) {
         context->failure = "the program called the unimplemented function '" +

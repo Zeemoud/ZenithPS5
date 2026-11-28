@@ -35,11 +35,20 @@ struct LoadedProgram {
 // (in load order) that exports it, else in the host libraries, else it becomes a stub that stops the program with
 // a report if it is called (see ImportTable). So modules can call each other, and a library can use the host.
 //
-// Not supported yet: the initialization functions of libraries (DT_INIT, DT_INIT_ARRAY) are not run.
+// The initialization and finalization functions are not run by loadProgram: see initializationFunctions().
 //
 // Either everything is loaded or nothing is: on failure, every module mapped so far is unmapped.
 [[nodiscard]] Result<LoadedProgram> loadProgram(const loader::ElfFile& elf, std::span<const u8> data,
                                                 memory::AddressSpace& space, ImportTable& imports,
                                                 std::string_view name, const ProgramOptions& options = {});
+
+// The initialization functions of the whole program, in the order they must be called before its entry point:
+// module by module, every module after the libraries it needs (a depth-first walk of DT_NEEDED, so a library comes
+// first however many modules need it), and each module's own functions in the order the loader gives them.
+[[nodiscard]] Result<std::vector<GuestAddr>> initializationFunctions(const LoadedProgram& program);
+
+// The finalization functions, in the order to call them when the program ends: the reverse of the modules'
+// initialization order.
+[[nodiscard]] Result<std::vector<GuestAddr>> finalizationFunctions(const LoadedProgram& program);
 
 } // namespace zenith::core

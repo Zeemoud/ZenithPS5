@@ -2,6 +2,7 @@
 #include "core/bridge.hpp"
 
 #include "common/assert.hpp"
+#include "common/attributes.hpp"
 #include "cpu/guest_call.hpp"
 
 #include <cstdio>
@@ -36,7 +37,11 @@ u64 hostWrite(u64 fd, u64 pointer, u64 length, u64, u64, u64) noexcept {
     return length;
 }
 
-u64 hostExit(u64 code, u64, u64, u64, u64, u64) noexcept {
+ZENITH_NO_SANITIZE_ADDRESS u64 hostExit(u64 code, u64, u64, u64, u64, u64) noexcept {
+    if (RunContext* context = currentContext; context != nullptr) {
+        context->exitRequested = true;
+        context->exitCode = code;
+    }
     cpu::exitGuest(code);
 }
 

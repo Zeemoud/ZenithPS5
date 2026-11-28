@@ -2,6 +2,7 @@ add_executable(zenith_core_tests
   test_bridge.cpp
   test_file.cpp
   test_imports.cpp
+  test_initializers.cpp
   test_library_source.cpp
   test_program.cpp
   test_run_elf.cpp)

@@ -47,6 +47,30 @@ Result<DynamicInfo> parseDynamic(std::span<const u8> data, const elf::ProgramHea
         case elf::dynPltRelSize:
             info.pltRelSize = entry.value;
             break;
+        case elf::dynInit:
+            info.init = entry.value;
+            break;
+        case elf::dynFini:
+            info.fini = entry.value;
+            break;
+        case elf::dynInitArray:
+            info.initArray = entry.value;
+            break;
+        case elf::dynInitArraySize:
+            info.initArraySize = entry.value;
+            break;
+        case elf::dynFiniArray:
+            info.finiArray = entry.value;
+            break;
+        case elf::dynFiniArraySize:
+            info.finiArraySize = entry.value;
+            break;
+        case elf::dynPreinitArray:
+            info.preinitArray = entry.value;
+            break;
+        case elf::dynPreinitArraySize:
+            info.preinitArraySize = entry.value;
+            break;
         case elf::dynNeeded:
             info.needed.push_back(entry.value);
             break;
@@ -79,6 +103,11 @@ Result<DynamicInfo> parseDynamic(std::span<const u8> data, const elf::ProgramHea
         }
     }
 
+    for (const u64 size : {info.initArraySize, info.finiArraySize, info.preinitArraySize}) {
+        if (size % sizeof(u64) != 0) {
+            return makeError("the size of an initialization array is not a multiple of {}", sizeof(u64));
+        }
+    }
     if (info.relaSize % sizeof(elf::Rela) != 0 || info.pltRelSize % sizeof(elf::Rela) != 0) {
         return makeError("a relocation table size is not a multiple of the entry size");
     }

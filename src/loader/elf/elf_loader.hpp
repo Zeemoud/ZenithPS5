@@ -119,6 +119,16 @@ struct ExportedSymbol {
 // becomes 0. Does nothing for ET_EXEC modules. The module must still be writable (before protectModule).
 [[nodiscard]] Status relocateModule(Module& module, const SymbolResolver& resolver);
 
+// The functions a module wants run before its program starts, in call order: for the program itself the
+// DT_PREINIT_ARRAY, then DT_INIT, then the DT_INIT_ARRAY entries. Entries equal to 0 or -1 are skipped, as the
+// system's dynamic linker does. Call it after relocateModule (the array holds relocated pointers). The caller
+// orders the modules: dependencies first.
+[[nodiscard]] Result<std::vector<GuestAddr>> initializerFunctions(const Module& module, bool isProgram);
+
+// The functions a module wants run when its program ends, in call order: the DT_FINI_ARRAY entries from the last to
+// the first, then DT_FINI. The caller runs the modules in the reverse order of initialization.
+[[nodiscard]] Result<std::vector<GuestAddr>> finalizerFunctions(const Module& module);
+
 // Sets the final protection of every segment.
 [[nodiscard]] Status protectModule(Module& module, memory::AddressSpace& space);
 

@@ -46,9 +46,11 @@ system.
    shared library it needs that the host does not provide: found as a file, parsed, mapped after the modules
    already loaded. It then relocates every module against one global scope and binds the remaining imports by
    name through the `ImportTable` ([ADR 0004](../adr/0004-programs-and-libraries-loaded-together.md)).
-5. A `GuestStack` is mapped and `callGuest` jumps to the entry point on that stack.
+5. A `GuestStack` is mapped. The constructors of the libraries and of the program run first, dependencies first
+   ([ADR 0005](../adr/0005-constructors-and-destructors.md)), then `callGuest` jumps to the entry point on that
+   stack.
 6. The program runs natively. When it calls an import, the stub jumps to a host function. When it returns or
-   calls `exit`, `runElf` returns its result.
+   calls `exit`, the destructors run in the reverse order and `runElf` returns the program's result.
 
 ## Guest memory map
 

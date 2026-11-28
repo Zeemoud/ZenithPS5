@@ -50,8 +50,10 @@ using OutputSink = std::function<void(int fd, std::string_view text)>;
 struct RunContext {
     memory::AddressSpace* space = nullptr;
     ImportTable* imports = nullptr;
-    OutputSink output;   // empty: write to the host's stdout/stderr
-    std::string failure; // set by a host function that ends the program because of an error
+    OutputSink output;          // empty: write to the host's stdout/stderr
+    std::string failure;        // set by a host function that ends the program because of an error
+    bool exitRequested = false; // set when the program calls exit
+    u64 exitCode = 0;
 };
 
 // The context of the run in progress on this thread, or nullptr.

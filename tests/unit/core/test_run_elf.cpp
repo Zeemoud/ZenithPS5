@@ -2,6 +2,7 @@
 #include "common/log.hpp"
 #include "core/run_elf.hpp"
 #include "elf_builder.hpp"
+#include "init_module_builder.hpp"
 
 #include <gtest/gtest.h>
 #include <string>
@@ -274,4 +275,73 @@ TEST_F(RunElfTest, RefusesAProgramWhoseLibraryCannotBeFound) {
     ASSERT_FALSE(result.ok());
     EXPECT_NE(result.error().find("libanswer.so"), std::string::npos);
     EXPECT_NE(result.error().find("not provided"), std::string::npos);
+}
+
+namespace {
+
+// A program whose initialization and finalization functions call `import` (a function of the test library).
+test::InitModuleSpec constructorProgram(const std::string& import) {
+    return {.needed = {"libzenithtest.so"}, .importName = import, .entryValue = 42};
+}
+
+} // namespace
+
+TEST_F(RunElfTest, AConstructorThatReturnsLetsTheProgramRun) {
+    // The constructor calls zenith_write with an invalid file descriptor: it returns, and the entry point runs.
+    auto spec = constructorProgram("zenith_write");
+    spec.init = {5};
+
+    const auto result = core::runElf(buildInitModule(spec), "constructor.elf");
+
+    ASSERT_TRUE(result.ok()) << result.error();
+    EXPECT_EQ(result.value(), 42U);
+}
+
+TEST_F(RunElfTest, ExitingFromAConstructorSkipsTheProgram) {
+    auto spec = constructorProgram("zenith_exit");
+    spec.init = {7};
+
+    const auto result = core::runElf(buildInitModule(spec), "constructor.elf");
+
+    ASSERT_TRUE(result.ok()) << result.error();
+    EXPECT_EQ(result.value(), 7U); // not 42: the entry point never ran
+}
+
+TEST_F(RunElfTest, DestructorsStillRunAfterAnExitAndCannotChangeTheResult) {
+    // Both the constructor and the destructor call exit; the destructor's exit is ignored.
+    auto spec = constructorProgram("zenith_exit");
+    spec.init = {7};
+    spec.fini = {8};
+
+    const auto result = core::runElf(buildInitModule(spec), "constructor.elf");
+
+    ASSERT_TRUE(result.ok()) << result.error();
+    EXPECT_EQ(result.value(), 7U);
+}
+
+TEST_F(RunElfTest, AnUnimplementedFunctionCalledFromAConstructorIsReported) {
+    auto spec = constructorProgram("sceNotThereYet");
+    spec.init = {1};
+
+    const auto result = core::runElf(buildInitModule(spec), "constructor.elf");
+
+    ASSERT_FALSE(result.ok());
+    EXPECT_NE(result.error().find("unimplemented function 'sceNotThereYet'"), std::string::npos);
+}
+
+TEST_F(RunElfTest, AnUnimplementedFunctionCalledFromADestructorIsReported) {
+    auto spec = constructorProgram("sceNotThereYet");
+    spec.fini = {1};
+
+    const auto result = core::runElf(buildInitModule(spec), "destructor.elf");
+
+    ASSERT_FALSE(result.ok());
+    EXPECT_NE(result.error().find("unimplemented function 'sceNotThereYet'"), std::string::npos);
+}
+
+TEST_F(RunElfTest, ARunWithoutInitializersBehavesAsBefore) {
+    const auto result = core::runElf(buildInitModule(constructorProgram("zenith_write")), "plain.elf");
+
+    ASSERT_TRUE(result.ok()) << result.error();
+    EXPECT_EQ(result.value(), 42U);
 }

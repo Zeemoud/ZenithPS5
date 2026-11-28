@@ -32,7 +32,8 @@ meaningless.
 
 - Cycles between libraries work, and so does a library that imports from the program.
 - The load order is the interposition order: the same rule as ELF, and predictable.
-- Initialization functions (`DT_INIT`, `DT_INIT_ARRAY`) of libraries are not run, so a library that depends on
-  constructors will misbehave. This is the main known gap, to close before real system libraries.
+- `loadProgram` only maps and links. Running the initialization functions of the modules (constructors) and the
+  finalization functions is the job of the runner, and has its own decision
+  ([ADR 0005](0005-constructors-and-destructors.md)).
 - There is no unloading, and no lazy binding.
 - A hostile program cannot make the host read arbitrary files through a library name.

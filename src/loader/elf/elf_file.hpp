@@ -24,6 +24,16 @@ struct DynamicInfo {
     u64 gnuHash = 0;                   // DT_GNU_HASH: the hash table linkers produce by default
     std::vector<u64> needed;           // DT_NEEDED: offsets, in the string table, of the library names
     bool hasPackedRelocations = false; // DT_RELR: compact relocation format
+
+    // Functions to run before the entry point (initialization) and after the program ends (finalization).
+    u64 init = 0;          // DT_INIT: one function
+    u64 fini = 0;          // DT_FINI: one function
+    u64 initArray = 0;     // DT_INIT_ARRAY: array of function pointers...
+    u64 initArraySize = 0; // ... and its size in bytes
+    u64 finiArray = 0;     // DT_FINI_ARRAY
+    u64 finiArraySize = 0;
+    u64 preinitArray = 0; // DT_PREINIT_ARRAY (only meaningful for the program itself)
+    u64 preinitArraySize = 0;
 };
 
 // A validated ELF64 x86-64 file: a fixed-address executable (ET_EXEC) or a position-independent one

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "cpu/guest_call.hpp"
 
+#include "common/attributes.hpp"
 #include "common/log.hpp"
 #include "cpu/crash_handler.hpp"
 
@@ -124,7 +125,7 @@ Result<u64> callGuest(GuestAddr entry, const GuestStack& stack, const GuestArgs&
     return result;
 }
 
-void exitGuest(u64 value) {
+ZENITH_NO_SANITIZE_ADDRESS void exitGuest(u64 value) {
     ZENITH_VERIFY(currentCall != nullptr, "exitGuest called outside of a guest call");
     zenith_cpu_leave(currentCall, value);
 }

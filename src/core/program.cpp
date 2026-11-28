@@ -130,4 +130,59 @@ Result<LoadedProgram> loadProgram(const loader::ElfFile& elf, std::span<const u8
     return program;
 }
 
+namespace {
+
+// Indices of the modules, every module after the libraries it needs. A cycle is cut where it is first met.
+std::vector<usize> dependencyOrder(const LoadedProgram& program) {
+    std::unordered_map<std::string, usize> byName;
+    for (usize i = 0; i < program.modules.size(); ++i) {
+        byName.emplace(program.modules[i].name, i);
+    }
+
+    std::vector<usize> order;
+    std::vector<bool> visited(program.modules.size(), false);
+
+    auto visit = [&](auto&& self, usize index) -> void {
+        if (visited[index]) {
+            return;
+        }
+        visited[index] = true;
+        for (const std::string& library : program.modules[index].image.libraries) {
+            if (const auto needed = byName.find(library); needed != byName.end()) {
+                self(self, needed->second);
+            }
+        }
+        order.push_back(index);
+    };
+    visit(visit, 0);
+    return order;
+}
+
+} // namespace
+
+Result<std::vector<GuestAddr>> initializationFunctions(const LoadedProgram& program) {
+    std::vector<GuestAddr> functions;
+    for (const usize index : dependencyOrder(program)) {
+        const auto module = loader::initializerFunctions(program.modules[index], index == 0);
+        if (!module.ok()) {
+            return makeError("{}", module.error());
+        }
+        functions.insert(functions.end(), module.value().begin(), module.value().end());
+    }
+    return functions;
+}
+
+Result<std::vector<GuestAddr>> finalizationFunctions(const LoadedProgram& program) {
+    std::vector<GuestAddr> functions;
+    const std::vector<usize> order = dependencyOrder(program);
+    for (auto index = order.rbegin(); index != order.rend(); ++index) {
+        const auto module = loader::finalizerFunctions(program.modules[*index]);
+        if (!module.ok()) {
+            return makeError("{}", module.error());
+        }
+        functions.insert(functions.end(), module.value().begin(), module.value().end());
+    }
+    return functions;
+}
+
 } // namespace zenith::core

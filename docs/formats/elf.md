@@ -36,7 +36,9 @@ and every address must be below 2^47.
 | `DT_JMPREL`, `DT_PLTRELSZ` | Read: the PLT relocations, bound at load time |
 | `DT_RELR`, `DT_RELRSZ` | Detected, refused (compact relocations are not supported) |
 | `DT_GNU_HASH`, `DT_HASH` | Read to count the symbols a library exports |
-| `DT_INIT`, `DT_INIT_ARRAY`... | Ignored: only the entry point of the program runs; constructors of the program and of its libraries do not |
+| `DT_INIT`, `DT_INIT_ARRAY`, `DT_INIT_ARRAYSZ` | Read: the constructors, see [Initialization](#initialization-and-finalization) |
+| `DT_FINI`, `DT_FINI_ARRAY`, `DT_FINI_ARRAYSZ` | Read: the destructors |
+| `DT_PREINIT_ARRAY`, `DT_PREINIT_ARRAYSZ` | Read, used for the program itself only |
 | Others | Ignored |
 
 ## Relocations
@@ -68,6 +70,21 @@ A symbol is looked up in the modules in load order (the program first), then in 
 otherwise becomes an unimplemented stub ([ADR 0003](../adr/0003-imports-bound-through-stubs.md),
 [ADR 0004](../adr/0004-programs-and-libraries-loaded-together.md)). Only the program's entry point has to be in an
 executable segment: linkers leave the entry point of a library meaningless.
+
+## Initialization and finalization
+
+For `ET_DYN` modules, the functions named by the dynamic section run around the program
+([ADR 0005](../adr/0005-constructors-and-destructors.md)):
+
+1. before the entry point: the constructors of every module, **dependencies first** (a depth-first walk of
+   `DT_NEEDED`). Within a module: `DT_PREINIT_ARRAY` (the program only), then `DT_INIT`, then `DT_INIT_ARRAY` in order;
+2. the entry point;
+3. after the program returns or calls `exit`: the destructors, in the reverse module order. Within a module:
+   `DT_FINI_ARRAY` from the last entry to the first, then `DT_FINI`.
+
+Array entries equal to 0 or -1 are skipped, as the system's dynamic linker does. Each function is called with
+`argc`, `argv` and `envp` all zero. Fixed-address (`ET_EXEC`) programs have no dynamic section: their own startup
+code is expected to do this.
 
 ## Not covered here
 

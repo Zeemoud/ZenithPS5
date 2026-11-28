@@ -332,6 +332,72 @@ Result<Module> mapModule(const ElfFile& elf, std::span<const u8> data, memory::A
     return module;
 }
 
+namespace {
+
+// Reads an array of function pointers from the image, skipping the entries a linker leaves as 0 or -1.
+Result<std::vector<GuestAddr>> readFunctionArray(const Module& module, u64 vaddr, u64 size, std::string_view what) {
+    std::vector<GuestAddr> functions;
+    if (size == 0) {
+        return functions;
+    }
+    const GuestAddr address = module.image.base + vaddr;
+    if (!insideImage(module.image, address, size)) {
+        return makeError("'{}': the {} array is outside the image", module.name, what);
+    }
+    for (u64 i = 0; i < size / sizeof(u64); ++i) {
+        const u64 function = readFromImage<u64>(address + i * sizeof(u64));
+        if (function != 0 && function != ~0ULL) {
+            functions.push_back(function);
+        }
+    }
+    return functions;
+}
+
+} // namespace
+
+Result<std::vector<GuestAddr>> initializerFunctions(const Module& module, bool isProgram) {
+    std::vector<GuestAddr> functions;
+    if (module.elf.type() != elf::typeSharedObject) {
+        return functions; // fixed-address programs have no dynamic section: their startup code does this itself
+    }
+    const DynamicInfo& dynamic = module.elf.dynamic();
+
+    if (isProgram) {
+        const auto preinit = readFunctionArray(module, dynamic.preinitArray, dynamic.preinitArraySize, "preinit");
+        if (!preinit.ok()) {
+            return makeError("{}", preinit.error());
+        }
+        functions.insert(functions.end(), preinit.value().begin(), preinit.value().end());
+    }
+    if (dynamic.init != 0) {
+        functions.push_back(module.image.base + dynamic.init);
+    }
+    const auto array = readFunctionArray(module, dynamic.initArray, dynamic.initArraySize, "initialization");
+    if (!array.ok()) {
+        return makeError("{}", array.error());
+    }
+    functions.insert(functions.end(), array.value().begin(), array.value().end());
+    return functions;
+}
+
+Result<std::vector<GuestAddr>> finalizerFunctions(const Module& module) {
+    std::vector<GuestAddr> functions;
+    if (module.elf.type() != elf::typeSharedObject) {
+        return functions;
+    }
+    const DynamicInfo& dynamic = module.elf.dynamic();
+
+    const auto array = readFunctionArray(module, dynamic.finiArray, dynamic.finiArraySize, "finalization");
+    if (!array.ok()) {
+        return makeError("{}", array.error());
+    }
+    functions.assign(array.value().rbegin(), array.value().rend());
+    if (dynamic.fini != 0) {
+        functions.push_back(module.image.base + dynamic.fini);
+    }
+    return functions;
+}
+
 Status checkEntryPoint(const Module& module) {
     for (const SegmentPlan& plan : module.plans) {
         const bool executable = platform::hasFlag(plan.protection, platform::Protection::Execute);

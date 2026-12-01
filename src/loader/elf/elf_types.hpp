@@ -29,6 +29,7 @@ inline constexpr u16 machineX86_64 = 62;   // EM_X86_64
 
 inline constexpr u32 segmentLoad = 1;    // PT_LOAD
 inline constexpr u32 segmentDynamic = 2; // PT_DYNAMIC
+inline constexpr u32 segmentTls = 7;     // PT_TLS: the template of the thread-local storage
 
 // Tags of the dynamic section (d_tag).
 inline constexpr i64 dynNull = 0;

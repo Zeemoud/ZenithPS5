@@ -7,6 +7,7 @@
 #include "memory/address_space.hpp"
 
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -26,6 +27,15 @@ struct ResolvedImport {
     GuestAddr address = 0;
 };
 
+// The template of the thread-local storage of a module (its PT_TLS segment): every thread starts with a copy of
+// `fileSize` bytes at `image` (.tdata), followed by zeros up to `memorySize` (.tbss).
+struct TlsSegment {
+    GuestAddr image = 0; // where the initialized data is, in the mapped module
+    u64 fileSize = 0;
+    u64 memorySize = 0;
+    u64 alignment = 1; // a power of two
+};
+
 struct LoadedImage {
     GuestAddr base = 0; // load bias: 0 for ET_EXEC, the chosen base address for ET_DYN
     GuestAddr entry = 0;
@@ -33,6 +43,7 @@ struct LoadedImage {
     std::vector<LoadedSegment> segments;
     std::vector<std::string> libraries;  // DT_NEEDED names, all provided by the host
     std::vector<ResolvedImport> imports; // imported symbols, in the order they were first needed
+    std::optional<TlsSegment> tls;       // the thread-local storage template, if the module has one
 };
 
 // Returns the guest address an imported symbol is bound to, or an error.

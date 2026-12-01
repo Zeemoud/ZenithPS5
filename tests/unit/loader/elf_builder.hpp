@@ -18,6 +18,7 @@ struct SegmentSpec {
     u64 vaddr = 0;
     std::vector<u8> bytes;
     u64 memsize = 0; // 0 means bytes.size()
+    u64 align = 0x4000;
 };
 
 struct RelocationSpec {
@@ -109,7 +110,8 @@ public:
         std::vector<ProgramHeader> programHeaders;
         std::vector<u8> payload;
 
-        auto addSegment = [&](u32 segmentType, u32 flags, u64 vaddr, const std::vector<u8>& bytes, u64 memsize) {
+        auto addSegment = [&](u32 segmentType, u32 flags, u64 vaddr, const std::vector<u8>& bytes, u64 memsize,
+                              u64 align) {
             ProgramHeader ph{};
             ph.type = segmentType;
             ph.flags = flags;
@@ -118,7 +120,7 @@ public:
             ph.paddr = vaddr;
             ph.filesz = bytes.size();
             ph.memsz = memsize != 0 ? memsize : bytes.size();
-            ph.align = 0x4000;
+            ph.align = align;
             programHeaders.push_back(ph);
 
             payload.insert(payload.end(), bytes.begin(), bytes.end());
@@ -126,7 +128,7 @@ public:
         };
 
         for (const SegmentSpec& spec : segments_) {
-            addSegment(spec.type, spec.flags, spec.vaddr, spec.bytes, spec.memsize);
+            addSegment(spec.type, spec.flags, spec.vaddr, spec.bytes, spec.memsize, spec.align);
         }
 
         if (hasDynamic_) {
@@ -225,7 +227,7 @@ public:
 
             // The LOAD segment that holds the section, then the PT_DYNAMIC header pointing into it.
             const u64 offset = dataStart + payload.size();
-            addSegment(segmentLoad, flagRead, dynamicVaddr_, bytes, 0);
+            addSegment(segmentLoad, flagRead, dynamicVaddr_, bytes, 0, 0x4000);
             ProgramHeader dynamicHeader{};
             dynamicHeader.type = segmentDynamic;
             dynamicHeader.flags = flagRead | flagWrite;

@@ -46,10 +46,13 @@ system.
    shared library it needs that the host does not provide: found as a file, parsed, mapped after the modules
    already loaded. It then relocates every module against one global scope and binds the remaining imports by
    name through the `ImportTable` ([ADR 0004](../adr/0004-programs-and-libraries-loaded-together.md)).
-5. A `GuestStack` is mapped. The constructors of the libraries and of the program run first, dependencies first
+5. A `GuestStack` is mapped, and the main thread's thread-local storage (`GuestTls`, filled from the program's `PT_TLS`
+   and always with a thread control block, [ADR 0006](../adr/0006-thread-local-storage-and-the-fs-register.md)).
+   The constructors of the libraries and of the program run first, dependencies first
    ([ADR 0005](../adr/0005-constructors-and-destructors.md)), then `callGuest` jumps to the entry point on that
    stack.
-6. The program runs natively. When it calls an import, the stub jumps to a host function. When it returns or
+6. The program runs natively, with its own FS register. When it calls an import, the stub switches FS back to the
+   host's, runs the host function, and puts the guest's FS back. When it returns or
    calls `exit`, the destructors run in the reverse order and `runElf` returns the program's result.
 
 ## Guest memory map
@@ -64,6 +67,7 @@ mapped in whole *guest pages* of 16 KiB.
 | `0x400000` | Default base of position-independent programs | Configurable; fixed-address programs go where they were linked |
 | after the program | Shared libraries | One after the other in load order, each starting on a 64 KiB boundary |
 | `0x3000'0000'0000` | Main guest stack | 1 MiB, the lowest 16 KiB is an inaccessible guard area |
+| `0x3000'1000'0000` | Main thread's thread-local storage | Variables, then the thread control block; FS points at the latter |
 
 A mapping that collides with something the host already uses is refused, never replaced.
 

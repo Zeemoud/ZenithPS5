@@ -12,6 +12,8 @@ add_library(zenith_cpu STATIC
   guest_call.hpp
   guest_stack.cpp
   guest_stack.hpp
+  guest_tls.cpp
+  guest_tls.hpp
   stub_table.cpp
   stub_table.hpp)
 add_library(zenith::cpu ALIAS zenith_cpu)

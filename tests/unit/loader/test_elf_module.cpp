@@ -239,3 +239,45 @@ TEST_F(ElfModuleTest, TheEntryPointCheckAcceptsAnExecutableSegment) {
     ASSERT_TRUE(module.ok()) << module.error();
     EXPECT_TRUE(loader::checkEntryPoint(module.value()).ok());
 }
+
+TEST_F(ElfModuleTest, MappingAModuleWithThreadLocalStorageGivesItsTemplateAtTheLoadedAddress) {
+    const auto bytes = ElfBuilder{}
+                           .type(loader::elf::typeSharedObject)
+                           .entry(0)
+                           .segment({.vaddr = 0, .bytes = {0xC3}})
+                           .segment({.flags = loader::elf::flagRead | loader::elf::flagWrite,
+                                     .vaddr = slotVaddr,
+                                     .bytes = {9, 9, 9, 9, 9, 9, 9, 9}})
+                           .segment({.type = loader::elf::segmentTls,
+                                     .flags = loader::elf::flagRead,
+                                     .vaddr = slotVaddr,
+                                     .bytes = {9, 9, 9, 9, 9, 9, 9, 9},
+                                     .memsize = 24,
+                                     .align = 16})
+                           .dynamic(dynamicVaddr, {})
+                           .build();
+    const auto elf = loader::ElfFile::parse(bytes);
+    ASSERT_TRUE(elf.ok()) << elf.error();
+
+    auto module = loader::mapModule(elf.value(), bytes, space, "lib.so", base);
+
+    ASSERT_TRUE(module.ok()) << module.error();
+    ASSERT_TRUE(module.value().image.tls.has_value());
+    EXPECT_EQ(module.value().image.tls->image, base + slotVaddr);
+    EXPECT_EQ(module.value().image.tls->fileSize, 8U);
+    EXPECT_EQ(module.value().image.tls->memorySize, 24U);
+    EXPECT_EQ(module.value().image.tls->alignment, 16U);
+    loader::unmapModule(module.value(), space);
+}
+
+TEST_F(ElfModuleTest, AModuleWithoutThreadLocalStorageHasNoTemplate) {
+    const auto bytes = library(HashStyle::Gnu, {});
+    const auto elf = loader::ElfFile::parse(bytes);
+    ASSERT_TRUE(elf.ok());
+
+    auto module = loader::mapModule(elf.value(), bytes, space, "lib.so", base);
+
+    ASSERT_TRUE(module.ok()) << module.error();
+    EXPECT_FALSE(module.value().image.tls.has_value());
+    loader::unmapModule(module.value(), space);
+}

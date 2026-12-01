@@ -294,3 +294,77 @@ TEST_F(ProgramTest, TheFirstModuleThatExportsASymbolWins) {
     ASSERT_TRUE(result.ok());
     EXPECT_EQ(result.value(), 11U);
 }
+
+namespace {
+
+// PT_TLS over a data segment: 8 initialized bytes, 16 in memory, aligned to 8.
+test::SegmentSpec tlsSegment(u64 vaddr) {
+    return {.type = loader::elf::segmentTls,
+            .flags = loader::elf::flagRead,
+            .vaddr = vaddr,
+            .bytes = std::vector<u8>(8, 7),
+            .memsize = 16,
+            .align = 8};
+}
+
+} // namespace
+
+TEST_F(ProgramTest, ExposesTheThreadLocalStorageTemplateOfTheProgram) {
+    auto imports = core::ImportTable::create(space, importsBase);
+    ASSERT_TRUE(imports.ok());
+    const GuestAddr data = programBase + 0x10000;
+    const auto bytes = ElfBuilder{}
+                           .entry(programBase)
+                           .segment({.vaddr = programBase, .bytes = {0xC3}})
+                           .segment({.flags = loader::elf::flagRead | loader::elf::flagWrite,
+                                     .vaddr = data,
+                                     .bytes = std::vector<u8>(8, 7)})
+                           .segment(tlsSegment(data))
+                           .build();
+    Libraries libraries;
+
+    const auto program = load(bytes, imports.value(), optionsFor(libraries));
+
+    ASSERT_TRUE(program.ok()) << program.error();
+    ASSERT_TRUE(program.value().tls().has_value());
+    EXPECT_EQ(program.value().tls()->image, data);
+    EXPECT_EQ(program.value().tls()->fileSize, 8U);
+    EXPECT_EQ(program.value().tls()->memorySize, 16U);
+    EXPECT_EQ(program.value().tls()->alignment, 8U);
+}
+
+TEST_F(ProgramTest, AProgramWithoutThreadLocalStorageHasNoTemplate) {
+    auto imports = core::ImportTable::create(space, importsBase);
+    ASSERT_TRUE(imports.ok());
+    Libraries libraries{.files = {{"liba.so", libA()}, {"libb.so", libB()}}};
+
+    const auto program = load(mainProgram(), imports.value(), optionsFor(libraries));
+
+    ASSERT_TRUE(program.ok()) << program.error();
+    EXPECT_FALSE(program.value().tls().has_value());
+}
+
+TEST_F(ProgramTest, RefusesALibraryWithThreadLocalStorageAndRollsBack) {
+    auto imports = core::ImportTable::create(space, importsBase);
+    ASSERT_TRUE(imports.ok());
+    const usize regionsBefore = space.regionCount();
+    const auto libraryWithTls = ElfBuilder{}
+                                    .type(loader::elf::typeSharedObject)
+                                    .entry(0)
+                                    .segment({.vaddr = 0, .bytes = {0xB8, 0x29, 0x00, 0x00, 0x00, 0xC3}})
+                                    .segment({.flags = loader::elf::flagRead | loader::elf::flagWrite,
+                                              .vaddr = slotVaddr,
+                                              .bytes = std::vector<u8>(8, 7)})
+                                    .segment(tlsSegment(slotVaddr))
+                                    .dynamic(dynamicVaddr, {})
+                                    .symbols({{.name = "b_func", .defined = true, .value = 0}})
+                                    .build();
+    Libraries libraries{.files = {{"liba.so", libA()}, {"libb.so", libraryWithTls}}};
+
+    const auto program = load(mainProgram(), imports.value(), optionsFor(libraries));
+
+    ASSERT_FALSE(program.ok());
+    EXPECT_NE(program.error().find("libb.so"), std::string::npos);
+    EXPECT_NE(program.error().find("thread-local"), std::string::npos);
+    EXPECT_EQ(space.regionCount(), regionsBefore);
+}

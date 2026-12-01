@@ -25,7 +25,7 @@ ZenithPS5 loads the original executable at runtime and provides the system libra
 2. **Loader**: ELF parsing, segment mapping, relocations, imports by name, shared libraries. *Done for
    standard ELF files.* Next: PS5 module formats and NID resolution.
 3. **Memory and CPU**: guest address space, native execution of guest code, HLE call stubs, crash reports.
-   *Done.* Next: thread-local storage and threads.
+   *Done, thread-local storage of the program included.* Next: threads.
 4. **Kernel HLE**: threads, synchronization, memory, time, filesystem. *Not started.*
 5. **Video output**: minimal Vulkan presentation of a framebuffer. *Not started.*
 6. **GPU**: command buffer decoding, RDNA shader recompilation to SPIR-V. *Not started.*

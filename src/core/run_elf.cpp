@@ -5,6 +5,7 @@
 #include "core/program.hpp"
 #include "cpu/guest_call.hpp"
 #include "cpu/guest_stack.hpp"
+#include "cpu/guest_tls.hpp"
 #include "loader/elf/elf_file.hpp"
 #include "memory/address_space.hpp"
 
@@ -14,6 +15,10 @@ namespace {
 // Where the main guest stack goes. Far from the host's own mappings (AddressSanitizer, for one, reserves
 // 0x5000'0000'0000 - 0x5400'0000'0000 for its allocator); a collision is reported as an error.
 constexpr GuestAddr mainStackBase = 0x3000'0000'0000ULL;
+
+// Where the thread-local storage of the main thread goes (its thread control block included): in the same far
+// range as the stack, clear of the stack's 1 MiB default and of AddressSanitizer's reservation.
+constexpr GuestAddr mainTlsBase = 0x3000'1000'0000ULL;
 
 } // namespace
 
@@ -51,6 +56,17 @@ Result<u64> runElf(std::span<const u8> data, std::string_view name, const RunOpt
         return makeError("{}: {}", name, stack.error());
     }
 
+    // The main thread's thread-local storage: filled from the program's PT_TLS (empty if it has none), always with a
+    // thread control block, since guest code may read the stack protector canary at %fs:0x28 even without it.
+    cpu::TlsTemplate tlsTemplate;
+    if (const auto& tls = program.value().tls(); tls.has_value()) {
+        tlsTemplate = {tls->image, tls->fileSize, tls->memorySize, tls->alignment};
+    }
+    const auto tls = cpu::GuestTls::create(space, mainTlsBase, tlsTemplate);
+    if (!tls.ok()) {
+        return makeError("{}: {}", name, tls.error());
+    }
+
     RunContext context;
     context.space = &space;
     context.imports = &imports.value();
@@ -65,7 +81,7 @@ Result<u64> runElf(std::span<const u8> data, std::string_view name, const RunOpt
 
     // One step of the run. An error that stops the whole run is reported as a message, else the value returned.
     auto step = [&](GuestAddr function, const cpu::GuestArgs& arguments) -> Result<u64> {
-        const auto outcome = cpu::callGuest(function, stack.value(), arguments);
+        const auto outcome = cpu::callGuest(function, stack.value(), arguments, &tls.value());
         if (!context.failure.empty()) {
             return makeError("{}: {}", name, context.failure);
         }

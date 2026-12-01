@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "common/log.hpp"
+#include "cpu/guest_call.hpp"
 #include "cpu/stub_table.hpp"
 
+#include <cstring>
 #include <gtest/gtest.h>
+#include <utility>
 
 using namespace zenith;
 
@@ -97,4 +100,68 @@ TEST_F(StubTableTest, StubsWithAnIdNeedBigSlots) {
     ASSERT_TRUE(table.ok());
 
     EXPECT_FALSE(table.value().addWithId(hostNoop, 1).ok());
+}
+
+TEST_F(StubTableTest, ADirectTableHoldsOnlyItsSlots) {
+    auto table = cpu::StubTable::create(space, stubBase, 8);
+    ASSERT_TRUE(table.ok());
+
+    EXPECT_EQ(table.value().mode(), cpu::StubMode::Direct);
+    ASSERT_TRUE(table.value().add(hostNoop).ok());
+    const u8* code = memory::AddressSpace::hostPointer(stubBase);
+    EXPECT_EQ(code[10], 0x41); // jmp r11
+    EXPECT_EQ(code[11], 0xFF);
+    EXPECT_EQ(code[12], 0xE3);
+}
+
+TEST_F(StubTableTest, ASwitchingStubJumpsThroughACellThatHoldsTheThunk) {
+    auto table =
+        cpu::StubTable::create(space, stubBase, 8, cpu::StubTable::stubSize, cpu::StubMode::SwitchThreadPointer);
+    ASSERT_TRUE(table.ok()) << table.error();
+    EXPECT_EQ(table.value().mode(), cpu::StubMode::SwitchThreadPointer);
+
+    const auto stub = table.value().add(hostNoop);
+
+    ASSERT_TRUE(stub.ok());
+    const u8* code = memory::AddressSpace::hostPointer(stub.value());
+    EXPECT_EQ(code[0], 0x49); // movabs r11, <host function>
+    EXPECT_EQ(code[1], 0xBB);
+    EXPECT_EQ(code[10], 0xFF); // jmp [rip + displacement]
+    EXPECT_EQ(code[11], 0x25);
+    i32 displacement = 0;
+    std::memcpy(&displacement, code + 12, sizeof(displacement));
+    const GuestAddr cell = stub.value() + 16 + static_cast<GuestAddr>(static_cast<i64>(displacement));
+    EXPECT_EQ(cell, stubBase + 8 * cpu::StubTable::stubSize); // right after the last slot
+    u64 thunk = 0;
+    std::memcpy(&thunk, memory::AddressSpace::hostPointer(cell), sizeof(thunk));
+    EXPECT_EQ(thunk, cpu::detail::hostThunkAddress());
+}
+
+TEST_F(StubTableTest, ASwitchingStubWithAnIdFitsItsSlot) {
+    auto table =
+        cpu::StubTable::create(space, stubBase, 4, cpu::StubTable::idStubSize, cpu::StubMode::SwitchThreadPointer);
+    ASSERT_TRUE(table.ok());
+
+    const auto stub = table.value().addWithId(hostNoop, 0x1234);
+
+    ASSERT_TRUE(stub.ok());
+    const u8* code = memory::AddressSpace::hostPointer(stub.value());
+    EXPECT_EQ(code[0], 0xBF); // mov edi, id
+    EXPECT_EQ(code[15], 0xFF);
+    EXPECT_EQ(code[16], 0x25);
+    i32 displacement = 0;
+    std::memcpy(&displacement, code + 17, sizeof(displacement));
+    const GuestAddr cell = stub.value() + 21 + static_cast<GuestAddr>(static_cast<i64>(displacement));
+    EXPECT_EQ(cell, stubBase + 4 * cpu::StubTable::idStubSize);
+}
+
+TEST_F(StubTableTest, ASwitchingTableSurvivesBeingMoved) {
+    auto table =
+        cpu::StubTable::create(space, stubBase, 2, cpu::StubTable::stubSize, cpu::StubMode::SwitchThreadPointer);
+    ASSERT_TRUE(table.ok());
+
+    cpu::StubTable moved = std::move(table).value();
+
+    EXPECT_EQ(moved.mode(), cpu::StubMode::SwitchThreadPointer);
+    EXPECT_TRUE(moved.add(hostNoop).ok());
 }

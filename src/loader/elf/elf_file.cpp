@@ -14,6 +14,37 @@ constexpr bool fitsIn(u64 offset, u64 size, u64 total) {
     return offset <= total && size <= total - offset;
 }
 
+// The thread-local storage of one thread is copied from the image and zero-extended, so the template is bounded.
+constexpr u64 maxTlsSize = 16 * MiB;
+constexpr u64 maxTlsAlignment = 16 * KiB; // one guest page
+
+// Checks a PT_TLS segment: sizes, alignment, and that the initialized part (.tdata) is in the image.
+Status checkTlsSegment(const std::vector<elf::ProgramHeader>& headers, const elf::ProgramHeader& tls, usize index) {
+    if (tls.filesz > tls.memsz) {
+        return makeError("segment {}: PT_TLS file size {:#x} is larger than memory size {:#x}", index, tls.filesz,
+                         tls.memsz);
+    }
+    if (tls.memsz > maxTlsSize) {
+        return makeError("segment {}: PT_TLS of {:#x} bytes is larger than the supported {:#x}", index, tls.memsz,
+                         maxTlsSize);
+    }
+    const u64 alignment = tls.align == 0 ? 1 : tls.align;
+    if ((alignment & (alignment - 1)) != 0 || alignment > maxTlsAlignment) {
+        return makeError("segment {}: PT_TLS alignment {:#x} is not a power of two up to {:#x}", index, tls.align,
+                         maxTlsAlignment);
+    }
+    if (tls.filesz == 0) {
+        return success();
+    }
+    for (const elf::ProgramHeader& load : headers) {
+        if (load.type == elf::segmentLoad && tls.vaddr >= load.vaddr && tls.vaddr - load.vaddr <= load.filesz &&
+            tls.filesz <= load.filesz - (tls.vaddr - load.vaddr)) {
+            return success();
+        }
+    }
+    return makeError("segment {}: the initialized thread-local data is not inside a loadable segment", index);
+}
+
 // Reads the entries of the dynamic section, up to DT_NULL.
 Result<DynamicInfo> parseDynamic(std::span<const u8> data, const elf::ProgramHeader& ph) {
     if (!fitsIn(ph.offset, ph.filesz, data.size())) {
@@ -174,6 +205,21 @@ Result<ElfFile> ElfFile::parse(std::span<const u8> data) {
         if (ph.vaddr + ph.memsz < ph.vaddr) {
             return makeError("segment {}: address range overflows", i);
         }
+    }
+
+    for (usize i = 0; i < file.programHeaders_.size(); ++i) {
+        const elf::ProgramHeader& ph = file.programHeaders_[i];
+        if (ph.type != elf::segmentTls) {
+            continue;
+        }
+        if (file.tlsSegment_.has_value()) {
+            return makeError("segment {}: there is more than one PT_TLS segment", i);
+        }
+        const auto tls = checkTlsSegment(file.programHeaders_, ph, i);
+        if (!tls.ok()) {
+            return makeError("{}", tls.error());
+        }
+        file.tlsSegment_ = ph;
     }
 
     if (header.type == elf::typeSharedObject) {

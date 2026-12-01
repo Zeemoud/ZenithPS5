@@ -229,3 +229,105 @@ TEST(ElfFile, RejectsAWrongSymbolEntrySize) {
 
     EXPECT_FALSE(loader::ElfFile::parse(bytes).ok());
 }
+
+namespace {
+
+constexpr u64 dataVaddr = 0x20000;
+
+SegmentSpec tlsSpec(u64 vaddr, std::vector<u8> bytes, u64 memsize, u64 align) {
+    return {.type = loader::elf::segmentTls,
+            .flags = loader::elf::flagRead,
+            .vaddr = vaddr,
+            .bytes = std::move(bytes),
+            .memsize = memsize,
+            .align = align};
+}
+
+// A file whose data segment (at dataVaddr, 4 bytes) holds the thread-local template given.
+std::vector<u8> fileWithTls(const SegmentSpec& tls) {
+    return ElfBuilder{}
+        .entry(0x10000)
+        .segment({.vaddr = 0x10000, .bytes = {0xC3}})
+        .segment({.flags = loader::elf::flagRead | loader::elf::flagWrite, .vaddr = dataVaddr, .bytes = {1, 2, 3, 4}})
+        .segment(tls)
+        .build();
+}
+
+} // namespace
+
+TEST(ElfFileTls, AFileWithoutThreadLocalStorageHasNoTlsSegment) {
+    const auto bytes = validFile();
+
+    const auto elf = loader::ElfFile::parse(bytes);
+
+    ASSERT_TRUE(elf.ok());
+    EXPECT_FALSE(elf.value().tlsSegment().has_value());
+}
+
+TEST(ElfFileTls, ParsesTheTlsSegment) {
+    const auto bytes = fileWithTls(tlsSpec(dataVaddr, {1, 2, 3, 4}, 12, 8));
+
+    const auto elf = loader::ElfFile::parse(bytes);
+
+    ASSERT_TRUE(elf.ok()) << elf.error();
+    ASSERT_TRUE(elf.value().tlsSegment().has_value());
+    EXPECT_EQ(elf.value().tlsSegment()->vaddr, dataVaddr);
+    EXPECT_EQ(elf.value().tlsSegment()->filesz, 4U);
+    EXPECT_EQ(elf.value().tlsSegment()->memsz, 12U);
+    EXPECT_EQ(elf.value().tlsSegment()->align, 8U);
+}
+
+TEST(ElfFileTls, ATlsSegmentOfOnlyZeroedDataNeedsNoFileData) {
+    const auto bytes = fileWithTls(tlsSpec(0, {}, 64, 16)); // .tbss only: its address is irrelevant
+
+    const auto elf = loader::ElfFile::parse(bytes);
+
+    ASSERT_TRUE(elf.ok()) << elf.error();
+    EXPECT_TRUE(elf.value().tlsSegment().has_value());
+}
+
+TEST(ElfFileTls, AnAlignmentOfZeroOrOneMeansNone) {
+    EXPECT_TRUE(loader::ElfFile::parse(fileWithTls(tlsSpec(dataVaddr, {1}, 4, 0))).ok());
+    EXPECT_TRUE(loader::ElfFile::parse(fileWithTls(tlsSpec(dataVaddr, {1}, 4, 1))).ok());
+}
+
+TEST(ElfFileTls, RejectsMoreFileDataThanMemory) {
+    const auto bytes = fileWithTls(tlsSpec(dataVaddr, {1, 2, 3, 4}, 2, 8));
+
+    EXPECT_FALSE(loader::ElfFile::parse(bytes).ok());
+}
+
+TEST(ElfFileTls, RejectsAnAlignmentThatIsNotAPowerOfTwo) {
+    EXPECT_FALSE(loader::ElfFile::parse(fileWithTls(tlsSpec(dataVaddr, {1}, 4, 24))).ok());
+}
+
+TEST(ElfFileTls, RejectsAnAlignmentBeyondAGuestPage) {
+    EXPECT_FALSE(loader::ElfFile::parse(fileWithTls(tlsSpec(dataVaddr, {1}, 4, 0x8000))).ok());
+}
+
+TEST(ElfFileTls, RejectsATemplateThatIsTooLarge) {
+    EXPECT_FALSE(loader::ElfFile::parse(fileWithTls(tlsSpec(dataVaddr, {1}, 64 * MiB, 8))).ok());
+}
+
+TEST(ElfFileTls, RejectsInitializedDataOutsideEverySegment) {
+    EXPECT_FALSE(loader::ElfFile::parse(fileWithTls(tlsSpec(0x90000, {1, 2}, 4, 8))).ok());
+}
+
+TEST(ElfFileTls, RejectsInitializedDataThatRunsPastItsSegment) {
+    // The data segment holds 4 bytes; the template claims 4 bytes starting at its last byte.
+    EXPECT_FALSE(loader::ElfFile::parse(fileWithTls(tlsSpec(dataVaddr + 3, {1, 2, 3, 4}, 8, 8))).ok());
+}
+
+TEST(ElfFileTls, RejectsTwoTlsSegments) {
+    const auto bytes =
+        ElfBuilder{}
+            .entry(0x10000)
+            .segment({.vaddr = 0x10000, .bytes = {0xC3}})
+            .segment(
+                {.flags = loader::elf::flagRead | loader::elf::flagWrite, .vaddr = dataVaddr, .bytes = {1, 2, 3, 4}})
+            .segment(tlsSpec(dataVaddr, {1}, 4, 8))
+            .segment(tlsSpec(dataVaddr, {1}, 4, 8))
+            .build();
+
+    EXPECT_FALSE(loader::ElfFile::parse(bytes).ok());
+}

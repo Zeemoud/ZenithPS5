@@ -86,6 +86,12 @@ Result<LoadedProgram> loadProgram(const loader::ElfFile& elf, std::span<const u8
             if (!mapped.ok()) {
                 return fail(mapped.error());
             }
+            if (mapped.value().image.tls.has_value()) {
+                loader::unmapModule(mapped.value(), space);
+                return fail(std::format("library '{}' has thread-local storage (PT_TLS), which is only supported in "
+                                        "the program itself for now",
+                                        library));
+            }
             program.modules.push_back(std::move(mapped).value());
             nextBase = firstFreeAddressAfter(program.modules.back());
         }

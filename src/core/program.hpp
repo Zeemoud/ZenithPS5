@@ -8,6 +8,7 @@
 #include "loader/elf/elf_loader.hpp"
 #include "memory/address_space.hpp"
 
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -24,6 +25,10 @@ struct LoadedProgram {
     std::vector<loader::Module> modules; // [0] is the program, then the libraries in the order they were loaded
 
     GuestAddr entry() const { return modules.front().image.entry; }
+
+    // The thread-local storage template of the program itself. Libraries have none: loadProgram() refuses them
+    // for now (only the program's own thread-local variables, addressed through FS, are supported).
+    const std::optional<loader::TlsSegment>& tls() const { return modules.front().image.tls; }
 };
 
 // Loads a program and, recursively, every library it needs:
@@ -36,6 +41,8 @@ struct LoadedProgram {
 // a report if it is called (see ImportTable). So modules can call each other, and a library can use the host.
 //
 // The initialization and finalization functions are not run by loadProgram: see initializationFunctions().
+//
+// A library with thread-local storage (PT_TLS) is refused: only the program's own is supported so far.
 //
 // Either everything is loaded or nothing is: on failure, every module mapped so far is unmapped.
 [[nodiscard]] Result<LoadedProgram> loadProgram(const loader::ElfFile& elf, std::span<const u8> data,

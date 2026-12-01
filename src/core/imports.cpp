@@ -24,7 +24,8 @@ ZENITH_NO_SANITIZE_ADDRESS u64 hostUnimplemented(u64 id, u64, u64, u64, u64, u64
 } // namespace
 
 Result<ImportTable> ImportTable::create(memory::AddressSpace& space, GuestAddr base, u64 capacity) {
-    auto stubs = cpu::StubTable::create(space, base, capacity, cpu::StubTable::idStubSize);
+    auto stubs =
+        cpu::StubTable::create(space, base, capacity, cpu::StubTable::idStubSize, cpu::StubMode::SwitchThreadPointer);
     if (!stubs.ok()) {
         return makeError("cannot create the import table: {}", stubs.error());
     }

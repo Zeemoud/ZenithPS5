@@ -65,7 +65,8 @@ ScopedRunContext::~ScopedRunContext() {
 }
 
 Result<cpu::StubTable> installBridge(memory::AddressSpace& space) {
-    auto table = cpu::StubTable::create(space, bridgeBase, static_cast<u64>(BridgeFunction::Count));
+    auto table = cpu::StubTable::create(space, bridgeBase, static_cast<u64>(BridgeFunction::Count),
+                                        cpu::StubTable::stubSize, cpu::StubMode::SwitchThreadPointer);
     if (!table.ok()) {
         return makeError("cannot install the bridge: {}", table.error());
     }

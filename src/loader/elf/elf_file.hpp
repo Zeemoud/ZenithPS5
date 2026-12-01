@@ -5,6 +5,7 @@
 #include "common/types.hpp"
 #include "loader/elf/elf_types.hpp"
 
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -52,6 +53,11 @@ public:
     // Empty (all zero) for files without a dynamic section.
     const DynamicInfo& dynamic() const { return dynamic_; }
 
+    // The PT_TLS segment (the template of the thread-local storage: .tdata followed by .tbss), if there is one.
+    // parse() has checked that its initialized part lies inside a loadable segment, that it is not larger in the
+    // file than in memory, and that its alignment is a power of two no larger than a guest page.
+    const std::optional<elf::ProgramHeader>& tlsSegment() const { return tlsSegment_; }
+
 private:
     ElfFile() = default;
 
@@ -59,6 +65,7 @@ private:
     u64 entry_ = 0;
     std::vector<elf::ProgramHeader> programHeaders_;
     DynamicInfo dynamic_;
+    std::optional<elf::ProgramHeader> tlsSegment_;
 };
 
 } // namespace zenith::loader

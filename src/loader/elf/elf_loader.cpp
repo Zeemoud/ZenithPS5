@@ -309,6 +309,9 @@ Result<Module> mapModule(const ElfFile& elf, std::span<const u8> data, memory::A
     Module module(std::string(name), elf);
     module.image.base = base;
     module.image.entry = entry;
+    if (const auto& tls = elf.tlsSegment(); tls.has_value()) {
+        module.image.tls = TlsSegment{base + tls->vaddr, tls->filesz, tls->memsz, tls->align == 0 ? 1 : tls->align};
+    }
 
     // Map every segment writable and copy its contents.
     for (usize index = 0; index < placements.size(); ++index) {

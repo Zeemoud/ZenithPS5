@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "common/log.hpp"
 #include "core/run_elf.hpp"
+#include "cpu/guest_call.hpp"
+#include "cpu/guest_tls.hpp"
 #include "elf_builder.hpp"
 #include "init_module_builder.hpp"
 
+#include <cstring>
 #include <gtest/gtest.h>
 #include <string>
 #include <vector>
@@ -344,4 +347,82 @@ TEST_F(RunElfTest, ARunWithoutInitializersBehavesAsBefore) {
 
     ASSERT_TRUE(result.ok()) << result.error();
     EXPECT_EQ(result.value(), 42U);
+}
+
+namespace {
+
+constexpr GuestAddr dataBase = 0x2000'0001'0000ULL;
+
+// A program with thread-local storage: .tdata = 8 bytes holding `initial`, .tbss = 8 zero bytes (16 bytes, aligned to
+// 8, so the variables are at fs:-16 and fs:-8), whose code is `code`.
+std::vector<u8> programWithTls(u64 initial, const std::vector<u8>& code) {
+    std::vector<u8> tdata(8);
+    std::memcpy(tdata.data(), &initial, sizeof(initial));
+    return ElfBuilder{}
+        .entry(codeBase)
+        .segment({.vaddr = codeBase, .bytes = code})
+        .segment({.flags = loader::elf::flagRead | loader::elf::flagWrite, .vaddr = dataBase, .bytes = tdata})
+        .segment({.type = loader::elf::segmentTls,
+                  .flags = loader::elf::flagRead,
+                  .vaddr = dataBase,
+                  .bytes = tdata,
+                  .memsize = 16,
+                  .align = 8})
+        .build();
+}
+
+} // namespace
+
+TEST_F(RunElfTest, TheProgramReadsItsInitializedThreadLocalVariable) {
+    if (!cpu::threadPointerSwitchingAvailable()) {
+        GTEST_SKIP() << "the FSGSBASE instructions are not available";
+    }
+    // mov rax, fs:[-16] ; ret
+    const auto bytes =
+        programWithTls(0x1122334455667788ULL, {0x64, 0x48, 0x8B, 0x04, 0x25, 0xF0, 0xFF, 0xFF, 0xFF, 0xC3});
+
+    const auto result = core::runElf(bytes, "tls.elf");
+
+    ASSERT_TRUE(result.ok()) << result.error();
+    EXPECT_EQ(result.value(), 0x1122334455667788ULL);
+}
+
+TEST_F(RunElfTest, TheZeroInitializedThreadLocalVariableStartsAtZero) {
+    if (!cpu::threadPointerSwitchingAvailable()) {
+        GTEST_SKIP() << "the FSGSBASE instructions are not available";
+    }
+    // mov rax, fs:[-8] ; ret
+    const auto bytes = programWithTls(5, {0x64, 0x48, 0x8B, 0x04, 0x25, 0xF8, 0xFF, 0xFF, 0xFF, 0xC3});
+
+    const auto result = core::runElf(bytes, "tls.elf");
+
+    ASSERT_TRUE(result.ok()) << result.error();
+    EXPECT_EQ(result.value(), 0U);
+}
+
+TEST_F(RunElfTest, AProgramWithoutThreadLocalStorageStillHasAThreadControlBlock) {
+    if (!cpu::threadPointerSwitchingAvailable()) {
+        GTEST_SKIP() << "the FSGSBASE instructions are not available";
+    }
+    // mov rax, fs:[0x28] ; ret   (the stack protector canary, which compilers read from the TCB)
+    const auto result =
+        core::runElf(program({0x64, 0x48, 0x8B, 0x04, 0x25, 0x28, 0x00, 0x00, 0x00, 0xC3}), "canary.elf");
+
+    ASSERT_TRUE(result.ok()) << result.error();
+    EXPECT_EQ(result.value(), cpu::GuestTls::stackGuardValue);
+}
+
+TEST_F(RunElfTest, TheFsRegisterOfTheHostIsUntouchedByARun) {
+    if (!cpu::threadPointerSwitchingAvailable()) {
+        GTEST_SKIP() << "the FSGSBASE instructions are not available";
+    }
+    u64 before = 0;
+    u64 after = 0;
+    asm volatile("rdfsbase %0" : "=r"(before));
+
+    const auto result = core::runElf(program(returns42), "test.elf");
+
+    asm volatile("rdfsbase %0" : "=r"(after));
+    ASSERT_TRUE(result.ok());
+    EXPECT_EQ(before, after);
 }

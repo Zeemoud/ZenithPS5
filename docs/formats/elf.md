@@ -20,7 +20,17 @@ where noted.
 | `PT_LOAD` | Mapped with the permissions of its flags. The bytes beyond the file data are zero (`.bss`) |
 | `PT_DYNAMIC` | Parsed for `ET_DYN` |
 | `PT_NOTE`, `PT_GNU_STACK`, `PT_GNU_RELRO`... | Ignored. In particular, `RELRO` is not applied: relocated data stays writable |
-| `PT_TLS` | Ignored: thread-local storage is not set up |
+| `PT_TLS` | The program's own is supported (see below). A library with one is refused |
+
+### Thread-local storage
+
+The `PT_TLS` segment of the program is the template of its thread-local storage: `.tdata` (the file part) is copied
+into the thread's block and `.tbss` (the rest, up to the memory size) is zeroed. The template is checked when the
+file is parsed: at most one segment, file size not above memory size, alignment a power of two up to 16 KiB, size up
+to 16 MiB, and the initialized part inside a loadable segment. Code that addresses its variables as `%fs:offset`
+(the local-exec model, which linkers use for executables) works. See
+[ADR 0006](../adr/0006-thread-local-storage-and-the-fs-register.md) for the layout and the FS switching, and for what
+is not supported yet (libraries, `TPOFF64`, `DTPMOD64`, `__tls_get_addr`, several threads).
 
 A segment does not need to start on a page boundary, but two segments cannot share a 16 KiB guest page.
 Linking with `-z max-page-size=0x4000` keeps them apart. The entry point must be inside an executable segment,

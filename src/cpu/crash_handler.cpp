@@ -192,6 +192,18 @@ void handleSignal(int signal, siginfo_t* info, void* context) {
 
 } // namespace
 
+} // namespace zenith::cpu
+
+// The entry of the signal handlers is zenith_crash_entry (see guest_call.cpp): it puts the host's FS register back
+// if the guest's is installed, because the handler uses thread-local variables, then jumps to zenith_crash_handle.
+extern "C" void zenith_crash_entry(int signal, siginfo_t* info, void* context);
+extern "C" void zenith_crash_handle(int signal, siginfo_t* info, void* context);
+
+extern "C" void zenith_crash_handle(int signal, siginfo_t* info, void* context) {
+    zenith::cpu::handleSignal(signal, info, context);
+}
+
+namespace zenith::cpu {
 namespace detail {
 
 const GuestCallInfo* exchangeCurrentGuestCall(const GuestCallInfo* call) {
@@ -209,7 +221,7 @@ void installCrashHandler() {
     sigaltstack(&alternate, nullptr);
 
     struct sigaction action {};
-    action.sa_sigaction = handleSignal;
+    action.sa_sigaction = zenith_crash_entry;
     sigemptyset(&action.sa_mask);
     action.sa_flags = static_cast<int>(SA_SIGINFO | SA_ONSTACK | static_cast<unsigned>(SA_RESETHAND));
 

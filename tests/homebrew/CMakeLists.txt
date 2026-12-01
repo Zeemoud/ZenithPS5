@@ -113,4 +113,7 @@ zenith_add_homebrew(hello_library "Hello from a library!" IMPORTS LIBRARIES libz
 zenith_add_homebrew(init_order
   "library constructor\nprogram constructor\nmain\nprogram destructor\nlibrary destructor"
   IMPORTS LIBRARIES libzenithctor)
+zenith_add_homebrew(tls_exec "TLS works")
+zenith_add_homebrew(tls_pie "PIE TLS works" PIE)
+zenith_add_homebrew(tls_aligned "aligned TLS works")
 zenith_add_homebrew(crash_null "null pointer dereference" EXPECT_CRASH)
